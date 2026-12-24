@@ -1,0 +1,26 @@
+plugins {
+    id 'java'
+}
+
+tasks.register('runApp', JavaExec) {
+    group = 'verification'
+    description = 'Runs example.Hello and optionally verifies JDK feature version'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'example.Hello'
+    def expectedJava = providers.gradleProperty('expectedJavaVersion').orNull
+    if (expectedJava != null) {
+        args(expectedJava)
+    }
+}
+
+tasks.register('writeMarker') {
+    group = 'verification'
+    description = 'Writes a marker file to verify multi-task execution'
+    def markerFile = layout.buildDirectory.file('marker.txt')
+    outputs.file(markerFile)
+    doLast {
+        def file = markerFile.get().asFile
+        file.parentFile.mkdirs()
+        file.text = "ok\n"
+    }
+}

@@ -8,11 +8,27 @@ inputs:
   java-version:
     required: false
     description: https://github.com/actions/setup-java?tab=readme-ov-file#supported-version-syntax
-    default: '21'
+    default: '25'
   java-distro:
     required: false
     description: https://github.com/actions/setup-java?tab=readme-ov-file#supported-distributions
     default: 'liberica'
+  gradle-version:
+    required: false
+    description: Gradle version to install (e.g. 'current', 'wrapper', or an explicit version like '9.4.1')
+    default: 'current'
+  working-directory:
+    required: false
+    description: Directory containing the Gradle project
+    default: '.'
+  tasks:
+    required: false
+    description: Space-separated Gradle tasks/arguments to run after setup (set empty '' to skip running Gradle)
+    default: 'build'
+  init:
+    required: false
+    description: "Run 'gradle init' before tasks: 'auto' (only when no Gradle build/settings file exists), 'true', or 'false'"
+    default: 'auto'
 runs:
   using: "composite"
   steps:
@@ -23,8 +39,31 @@ runs:
         distribution: ${{ inputs.java-distro }}
     - name: Setup Gradle
       uses: gradle/actions/setup-gradle@main
-    - shell: bash
-      run: gradle init
-    - shell: bash
-      run: gradle build
+      with:
+        gradle-version: ${{ inputs.gradle-version }}
+        validate-wrappers: ${{ inputs.gradle-version == 'wrapper' }}
+    - name: Initialize Gradle project if needed
+      if: inputs.tasks != '' && inputs.init != 'false'
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        INIT_MODE: ${{ inputs.init }}
+      run: |
+        if [ "$INIT_MODE" = "true" ] || { [ ! -f build.gradle ] && [ ! -f build.gradle.kts ] && [ ! -f settings.gradle ] && [ ! -f settings.gradle.kts ]; }; then
+          gradle init --overwrite
+        fi
+    - name: Run Gradle tasks
+      if: inputs.tasks != ''
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        GRADLE_TASKS: ${{ inputs.tasks }}
+        GRADLE_VERSION: ${{ inputs.gradle-version }}
+      run: |
+        read -r -a gradle_args <<< "$GRADLE_TASKS"
+        if [ "$GRADLE_VERSION" = "wrapper" ]; then
+          sh ./gradlew "${gradle_args[@]}"
+        else
+          gradle "${gradle_args[@]}"
+        fi
 

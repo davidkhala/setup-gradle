@@ -1,11 +1,129 @@
 name: self test
-on: push
-jobs:
+on:
+  push:
+  workflow_dispatch:
+
+defaults:
   run:
+    shell: bash
+
+jobs:
+  # Default inputs: Java 25 (liberica), Gradle current, tasks=build, init=auto in a repo without build files
+  defaults:
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
+      - uses: actions/checkout@main
+      - uses: ./
+      - name: Verify defaults
+        run: |
+          java -XshowSettings:properties -version 2>&1 | grep -F "java.specification.version = 25"
+          java -XshowSettings:properties -version 2>&1 | grep -i "BellSoft"
+          gradle --version
+          [ -f settings.gradle ] || [ -f settings.gradle.kts ]
 
-    - uses: davidkhala/setup-gradle@main
+  # working-directory + multiple tasks + init=auto must skip `gradle init` for an existing project
+  existing-project:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@main
+      - uses: ./
+        with:
+          working-directory: .github/test-project
+          tasks: 'build writeMarker runApp -PexpectedJavaVersion=25'
+      - name: Verify results
+        run: |
+          test -f .github/test-project/build/libs/setup-gradle-test.jar
+          test -f .github/test-project/build/marker.txt
+          [ "$(tr -d '\r' < .github/test-project/build/marker.txt)" = "ok" ]
+          [ -z "$(git status --porcelain .github/test-project)" ]
+
+  # gradle-version=wrapper: validates wrapper jar and runs ./gradlew
+  gradle-wrapper:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@main
+      - uses: ./
+        with:
+          gradle-version: wrapper
+          working-directory: .github/test-project
+          tasks: 'build runApp -PexpectedJavaVersion=25'
+      - name: Verify wrapper
+        run: |
+          test -f .github/test-project/build/libs/setup-gradle-test.jar
+          (cd .github/test-project && sh ./gradlew --version) | grep -F "Gradle 9.4.1"
+
+  # tasks='' => environment setup only
+  setup-only:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@main
+      - run: mkdir -p empty-setup-only
+      - uses: ./
+        with:
+          working-directory: empty-setup-only
+          tasks: ''
+      - name: Verify setup only
+        run: |
+          java -XshowSettings:properties -version 2>&1 | grep -F "java.specification.version = 25"
+          gradle --version
+          [ -z "$(ls -A empty-setup-only)" ]
+
+  # custom java-version / java-distro / explicit gradle-version
+  custom-versions:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@main
+      - uses: ./
+        with:
+          java-version: '21'
+          java-distro: 'temurin'
+          gradle-version: '9.4.1'
+          working-directory: .github/test-project
+          tasks: 'build runApp -PexpectedJavaVersion=21'
+          init: 'false'
+      - name: Verify custom versions
+        run: |
+          java -XshowSettings:properties -version 2>&1 | grep -F "java.specification.version = 21"
+          java -XshowSettings:properties -version 2>&1 | grep -i "Adoptium"
+          gradle --version | grep -F "Gradle 9.4.1"
+          test -f .github/test-project/build/libs/setup-gradle-test.jar
+
+  # init=false must not run `gradle init` even in an empty directory
+  init-false:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@main
+      - run: mkdir -p empty-no-init
+      - uses: ./
+        with:
+          working-directory: empty-no-init
+          init: 'false'
+          tasks: '--version'
+      - name: Verify init skipped
+        run: '[ -z "$(ls -A empty-no-init)" ]'
+
+  # init=true must force `gradle init`
+  init-true:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@main
+      - run: mkdir -p empty-force-init
+      - uses: ./
+        with:
+          working-directory: empty-force-init
+          init: 'true'
+          tasks: 'build'
+      - name: Verify init ran
+        run: '[ -f empty-force-init/settings.gradle ] || [ -f empty-force-init/settings.gradle.kts ]'
