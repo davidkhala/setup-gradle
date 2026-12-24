@@ -40,7 +40,7 @@ runs:
     - name: Setup Gradle
       uses: gradle/actions/setup-gradle@main
       with:
-        gradle-version: ${{ inputs.gradle-version }}
+        gradle-version: ${{ inputs.gradle-version == 'wrapper' && '' || inputs.gradle-version }}
         validate-wrappers: ${{ inputs.gradle-version == 'wrapper' }}
     - name: Initialize Gradle project if needed
       if: inputs.tasks != '' && inputs.init != 'false'
@@ -58,11 +58,11 @@ runs:
       working-directory: ${{ inputs.working-directory }}
       env:
         GRADLE_TASKS: ${{ inputs.tasks }}
-        GRADLE_VERSION: ${{ inputs.gradle-version }}
       run: |
         read -r -a gradle_args <<< "$GRADLE_TASKS"
-        if [ "$GRADLE_VERSION" = "wrapper" ]; then
-          sh ./gradlew "${gradle_args[@]}"
+        if [ -f ./gradlew ]; then
+          chmod +x ./gradlew
+          ./gradlew "${gradle_args[@]}"
         else
           gradle "${gradle_args[@]}"
         fi
